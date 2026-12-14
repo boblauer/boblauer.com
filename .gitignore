@@ -9,6 +9,14 @@
 # testing
 /coverage
 
+# local
+/local
+
+# photo library and duplicate-finder output (too large for GitHub Pages)
+/pictures/
+/.picture-hash-cache.json
+/pictures-duplicates.json
+
 # next.js
 /.next/
 /out/
