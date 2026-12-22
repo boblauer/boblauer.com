@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <!-- Written by scripts/build-yearbooks.js from scripts/page.html: edit that template, not this file. -->
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Yearbooks</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a73e8'/%3E%3Cpath d='M9 7h12a2 2 0 0 1 2 2v16H11a2 2 0 0 1-2-2z' fill='white'/%3E%3Cpath d='M12 11h8M12 15h6' stroke='%231a73e8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Yearbooks</h1>
+      <span class="count">{{COUNT}}</span>
+    </header>
+
+    <main>
+      <ul class="shelf">
+{{CARDS}}
+      </ul>
+    </main>
+  </body>
+</html>

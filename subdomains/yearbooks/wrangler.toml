@@ -1,0 +1,39 @@
+name = "yearbooks"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+# Only reachable through the custom domain below, which sits behind Cloudflare Access.
+# No *.workers.dev address or preview URLs, since those would bypass Access.
+workers_dev = false
+preview_urls = false
+
+# yearbooks.boblauer.com redirects to yearbook.boblauer.com (see worker/index.ts). Both
+# hostnames must be in the Access app.
+routes = [
+  { pattern = "yearbook.boblauer.com", custom_domain = true },
+  { pattern = "yearbooks.boblauer.com", custom_domain = true }
+]
+
+# The yearbook list page. run_worker_first makes every request, the page included, go
+# through the Worker's Access check before anything is served.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Cloudflare Access settings the Worker checks each request's login token against.
+# Neither is secret: the team domain is public and the AUD tag only identifies the app.
+# Until ACCESS_AUD is filled in, the Worker refuses every request.
+[vars]
+ACCESS_TEAM_DOMAIN = "https://red-dust-da0b.cloudflareaccess.com"
+ACCESS_AUD = "2b2185393e2f7915c6aff1c4fb609bb2e631c41a48d9907cd914f14af4029ef5"
+
+# The private bucket holding pdf/ and thumb/.
+[[r2_buckets]]
+binding = "YEARBOOKS"
+bucket_name = "boblauer-yearbooks"
+
+# wrangler dev: keep request URLs on localhost (instead of the route above), so the
+# DEV_SKIP_ACCESS bypass, which only works on localhost, can apply.
+[dev]
+host = "localhost"

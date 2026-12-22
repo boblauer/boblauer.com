@@ -12,6 +12,11 @@ const MIN_LABEL_SPACING = 18; // px between year labels on the scrubber
 const MIN_MONTH_SPACING = 14; // px a month label needs from its neighbours
 const MIN_TICK_SPACING = 5; // px between month ticks when there's no room for a label
 const TICK_LABEL_CLEARANCE = 9; // px a tick keeps from any label so it doesn't cut through the text
+const MIN_PILL_SPACING = 36; // phones: px between the year bubbles shown while dragging the handle
+
+// Phones get a different scrubber: a round handle that appears while scrolling, and year
+// bubbles while you drag it.
+const phoneLayout = window.matchMedia('(max-width: 640px)');
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -415,9 +420,11 @@ function buildScrubberLabels() {
   const { height } = scrubberTrack();
   let lastY = -Infinity;
   const placed = []; // y of every label, so months keep clear of them
+  const phone = phoneLayout.matches;
   for (const { year, top } of state.layout.years) {
     const y = fractionForGridY(top) * height;
-    if (y - lastY < MIN_LABEL_SPACING) {
+    if (y - lastY < (phone ? MIN_PILL_SPACING : MIN_LABEL_SPACING)) {
+      if (phone) continue; // bubbles that would overlap are left out
       // Too close to the previous label to read: a dot still marks where the year starts.
       const dot = document.createElement('div');
       dot.className = 'scrub-dot';
@@ -435,6 +442,8 @@ function buildScrubberLabels() {
     lastY = y;
     placed.push(y);
   }
+
+  if (phone) return; // no room for months beside the bubbles
 
   // Months fill the space between years: a label where there's room, otherwise a tick.
   // The first month of each year shares the year's spot, so the year label stands for it.
@@ -483,8 +492,11 @@ let hovering = false;
 function showScrollTip() {
   if (hovering || state.dragging || state.current >= 0) return;
   els.scrubber.classList.add('active');
-  const marker = els.scrubMarker.getBoundingClientRect();
-  showTip(fmt.month.format(state.photos[firstVisiblePhoto()].when), marker.top + marker.height / 2);
+  // On phones scrolling only brings up the handle; the date shows once you grab it.
+  if (!phoneLayout.matches) {
+    const marker = els.scrubMarker.getBoundingClientRect();
+    showTip(fmt.month.format(state.photos[firstVisiblePhoto()].when), marker.top + marker.height / 2);
+  }
   clearTimeout(tipTimer);
   tipTimer = setTimeout(() => {
     if (!hovering && !state.dragging) {
@@ -511,7 +523,8 @@ function bindScrubber() {
     e.preventDefault();
     state.dragging = true;
     els.scrubber.setPointerCapture(e.pointerId);
-    els.scrubber.classList.add('active');
+    els.scrubber.classList.add('active', 'dragging');
+    clearTimeout(tipTimer);
     scrubTo(e.clientY);
   });
 
@@ -526,9 +539,12 @@ function bindScrubber() {
 
   const end = () => {
     state.dragging = false;
+    els.scrubber.classList.remove('dragging');
     if (!hovering) {
       els.scrubTip.hidden = true;
-      els.scrubber.classList.remove('active');
+      // Phones: leave the handle up a moment after letting go, as after scrolling.
+      if (phoneLayout.matches) showScrollTip();
+      else els.scrubber.classList.remove('active');
     }
   };
   els.scrubber.addEventListener('pointerup', end);
