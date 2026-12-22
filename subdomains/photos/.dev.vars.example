@@ -1,0 +1,5 @@
+# Copy to .dev.vars (gitignored) for `npm run dev`. Only used by wrangler dev, never deployed.
+# Skips the Access check, which can't pass locally since there's no Access in front of localhost.
+DEV_SKIP_ACCESS=true
+# Also show the editing tools locally (there's no login to tell who you are).
+DEV_ADMIN=true

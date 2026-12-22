@@ -1,0 +1,28 @@
+{
+  "name": "photos.boblauer.com",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "build:photos": "node scripts/build-photos.js",
+    "upload:photos": "node scripts/upload-photos.js",
+    "apply-edits": "node scripts/apply-photo-edits.js",
+    "find-duplicates": "node scripts/find-duplicate-pictures.js",
+    "resolve-duplicates": "node scripts/resolve-duplicates.js",
+    "review-duplicates": "node scripts/build-duplicate-review.js",
+    "apply-duplicates": "node scripts/apply-duplicate-review.js",
+    "drop-suffixes": "node scripts/drop-name-suffixes.js"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "sharp": "^0.35.6",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
+  }
+}

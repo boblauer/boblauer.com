@@ -1,0 +1,36 @@
+name = "photos"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+# Only reachable through the custom domain below, which sits behind Cloudflare Access.
+# No *.workers.dev address or preview URLs, since those would bypass Access.
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "photos.boblauer.com", custom_domain = true }
+]
+
+# The gallery app. run_worker_first makes every request, pages included, go through
+# the Worker's Access check before anything is served.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Cloudflare Access settings the Worker checks each request's login token against.
+# Neither is secret: the team domain is public and the AUD tag only identifies the app.
+[vars]
+ACCESS_TEAM_DOMAIN = "https://red-dust-da0b.cloudflareaccess.com"
+ACCESS_AUD = "69f8070b91f6f5939cefc194eb0b4ce1937720bc44dc6fe5a183062aff10308b"
+
+# The private bucket holding thumb/, display/, original/ and photos.json.
+# Change bucket_name if you named it something else.
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "boblauer-photos"
+
+# wrangler dev: keep request URLs on localhost (instead of the route above), so the
+# DEV_SKIP_ACCESS bypass, which only works on localhost, can apply.
+[dev]
+host = "localhost"

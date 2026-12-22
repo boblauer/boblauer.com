@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duplicate picture review</title>
+<style>
+  :root { --bg: #f6f6f4; --card: #fff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e2e2e0; --remove: #d93a3a; --keep: #2f8f4e; --focus: #3a6fd9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); padding: 10px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  .stats { color: var(--muted); }
+  .spacer { flex: 1; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); background: var(--card); border-radius: 6px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .help { color: var(--muted); font-size: 12px; padding: 8px 20px; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--card); }
+  main { padding: 8px 20px 60vh; }
+  .group { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 14px; scroll-margin-top: 70px; }
+  .group.current { outline: 2px solid var(--focus); }
+  .group.done { opacity: .55; }
+  .group.done.current { opacity: 1; }
+  .ghead { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .ghead .title { font-weight: 600; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); }
+  .badge.status { background: #e6f3ea; color: var(--keep); }
+  .pics { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+  .pic { flex: 0 0 auto; width: 260px; border: 3px solid transparent; border-radius: 8px; cursor: pointer; position: relative; background: var(--bg); }
+  .pic img { display: block; width: 100%; height: 260px; object-fit: contain; border-radius: 5px; }
+  .pic.remove { border-color: var(--remove); }
+  .pic.remove img { opacity: .35; }
+  .pic.keep { border-color: var(--keep); }
+  .pic .num { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,.65); color: #fff; font: 600 12px ui-monospace, monospace; border-radius: 4px; padding: 1px 6px; }
+  .pic .tag { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 600; color: #fff; border-radius: 4px; padding: 1px 6px; }
+  .pic.remove .tag { background: var(--remove); }
+  .pic.keep .tag { background: var(--keep); }
+  .meta { padding: 6px 8px; font-size: 12px; color: var(--muted); }
+  .meta .name { color: var(--ink); font-family: ui-monospace, monospace; word-break: break-all; }
+  .meta .zoom { color: var(--focus); }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 10; display: none; align-items: center; justify-content: center; flex-direction: column; color: #fff; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 96vw; max-height: 88vh; object-fit: contain; }
+  #lightbox .cap { margin-top: 10px; font-family: ui-monospace, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Duplicate picture review</h1>
+  <span class="stats" id="stats"></span>
+  <span class="spacer"></span>
+  <label><input type="checkbox" id="hideDone"> Hide reviewed</label>
+  <button id="export" class="primary">Export decisions</button>
+  <button id="reset">Reset</button>
+</header>
+<div class="help">
+  <kbd>j</kbd>/<kbd>k</kbd> next/previous group ·
+  <kbd>1</kbd>–<kbd>9</kbd> toggle remove on that picture ·
+  <kbd>a</kbd> keep suggested only (remove the rest) ·
+  <kbd>space</kbd> keep all, next ·
+  <kbd>x</kbd> remove all, next ·
+  <kbd>z</kbd> then <kbd>1</kbd>–<kbd>9</kbd> view full size (<kbd>←</kbd>/<kbd>→</kbd> to flip, <kbd>esc</kbd> to close).
+  The first click in a group keeps that picture and removes the rest; after that, clicking a picture switches it between keep and remove; <kbd>shift</kbd>-click keeps only that picture and removes the rest. The magnifier opens it full size. Groups are ordered most similar first.
+  Choices are saved in this browser as you go.
+</div>
+<main id="groups"></main>
+<div id="lightbox"><img alt=""><div class="cap"></div></div>
+<script>
+const DATA = /*__DATA__*/null;
+const KEY = 'duplicate-review:v2:' + DATA.generatedAt;
+const LEGACY_KEY = 'duplicate-review:' + DATA.generatedAt;
+// ID[groupIndex] = the group's id; state[id] = { reviewed: bool, remove: [file, ...] }
+const ID = DATA.groups.map((g, i) => g.id || String(i));
+let state = JSON.parse(localStorage.getItem(KEY) || 'null');
+if (!state) {
+  // Choices saved by the older page were keyed by position; carry them over to group ids,
+  // keeping only files still in each group.
+  state = {};
+  const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || '{}');
+  DATA.groups.forEach((g, i) => {
+    const old = g.legacyIndex === undefined ? legacy[i] : legacy[g.legacyIndex];
+    if (!old) return;
+    const files = new Set(g.files.map((f) => f.file));
+    const remove = old.remove.filter((f) => files.has(f));
+    if (remove.length === files.size) return;
+    state[ID[i]] = { reviewed: old.reviewed, remove };
+  });
+  localStorage.setItem(KEY, JSON.stringify(state));
+}
+
+// Groups can lose files between builds (resolve-duplicates.js), which changes their ids.
+// Re-attach each saved choice to the group that now holds its files. A choice whose group
+// was settled entirely is kept as an "earlier choice" and still goes into the export, minus
+// files already in the trash, so e.g. a group you marked "remove all" is still removed.
+const ORPHAN_KEY = 'duplicate-review:orphans:' + DATA.generatedAt;
+let orphans = new Set(JSON.parse(localStorage.getItem(ORPHAN_KEY) || '[]'));
+{
+  const autoRemoved = new Set(DATA.autoRemoved || []);
+  const groupOfFile = new Map();
+  DATA.groups.forEach((g, i) => g.files.forEach((f) => groupOfFile.set(f.file, i)));
+  const rekeyed = {};
+  for (const [id, s] of Object.entries(state)) {
+    const files = id.split('\n');
+    const gi = files.map((f) => groupOfFile.get(f)).find((x) => x !== undefined);
+    if (gi === undefined) {
+      // The whole group was settled. Honour "remove all"; otherwise only add removals that
+      // still leave one of its surviving pictures, so a disagreement with the automatic
+      // choice never removes every copy.
+      const survivors = files.filter((f) => !autoRemoved.has(f));
+      const removeSurvivors = s.remove.filter((f) => survivors.includes(f));
+      if (s.remove.length === files.length || removeSurvivors.length < survivors.length) {
+        removeSurvivors.forEach((f) => orphans.add(f));
+      }
+      continue;
+    }
+    if (rekeyed[ID[gi]]) continue;
+    const present = new Set(DATA.groups[gi].files.map((f) => f.file));
+    const remove = s.remove.filter((f) => present.has(f));
+    // If the picture you chose to keep was removed automatically, decide this group again.
+    if (s.remove.length < files.length && remove.length === present.size) continue;
+    rekeyed[ID[gi]] = { reviewed: s.reviewed, remove };
+  }
+  orphans = new Set([...orphans].filter((f) => !autoRemoved.has(f) && !groupOfFile.has(f)));
+  state = rekeyed;
+  localStorage.setItem(KEY, JSON.stringify(state));
+  localStorage.setItem(ORPHAN_KEY, JSON.stringify([...orphans]));
+}
+let current = 0;
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+const fmtBytes = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+const groupState = (i) => state[ID[i]] || (state[ID[i]] = { reviewed: false, remove: [] });
+
+const container = document.getElementById('groups');
+DATA.groups.forEach((g, i) => {
+  const el = document.createElement('section');
+  el.className = 'group';
+  el.id = 'g' + i;
+  el.innerHTML = `
+    <div class="ghead">
+      <span class="title">Group ${i + 1} of ${DATA.groups.length}</span>
+      <span class="badge">${g.type === 'exact' ? 'exact duplicates' : 'similar · distance ≤ ' + g.maxPhashDistance}</span>
+      <span class="badge status" hidden></span>
+      <span class="spacer" style="flex:1"></span>
+      <button data-act="suggest">Keep suggested only</button>
+      <button data-act="keepall">Keep all</button>
+      <button data-act="removeall">Remove all</button>
+    </div>
+    <div class="pics">${g.files.map((f, n) => `
+      <div class="pic" data-file="${f.file}">
+        <span class="num">${n + 1}</span><span class="tag"></span>
+        <img loading="lazy" src="${f.thumb}" alt="">
+        <div class="meta">
+          <div class="name">${f.file}${f.file === g.suggestedKeep ? ' ★' : ''}</div>
+          ${f.width}×${f.height} · ${fmtBytes(f.bytes)} · <a class="zoom" href="#" data-n="${n}">🔍 full size</a>
+        </div>
+      </div>`).join('')}
+    </div>`;
+  el.addEventListener('click', (e) => {
+    current = i; highlight(false);
+    const zoom = e.target.closest('.zoom');
+    if (zoom) { e.preventDefault(); openLightbox(i, +zoom.dataset.n); return; }
+    const act = e.target.dataset.act;
+    if (act === 'suggest') return keepSuggested(i);
+    if (act === 'keepall') return keepAll(i);
+    if (act === 'removeall') return removeAll(i);
+    const pic = e.target.closest('.pic');
+    if (pic) e.shiftKey ? keepOnly(i, pic.dataset.file) : toggle(i, pic.dataset.file);
+  });
+  container.appendChild(el);
+});
+
+function render(i) {
+  const el = document.getElementById('g' + i);
+  const s = state[ID[i]];
+  const remove = new Set(s ? s.remove : []);
+  el.querySelectorAll('.pic').forEach((pic) => {
+    const r = remove.has(pic.dataset.file);
+    pic.classList.toggle('remove', r);
+    pic.classList.toggle('keep', !!(s && s.reviewed) && !r);
+    pic.querySelector('.tag').textContent = r ? 'REMOVE' : (s && s.reviewed ? 'KEEP' : '');
+  });
+  const reviewed = !!(s && s.reviewed);
+  el.classList.toggle('done', reviewed);
+  const status = el.querySelector('.status');
+  status.hidden = !reviewed;
+  status.textContent = remove.size === el.querySelectorAll(".pic").length ? "removing all" : remove.size ? `removing ${remove.size}` : "keeping all";
+  el.style.display = reviewed && hideDone.checked && i !== current ? 'none' : '';
+}
+
+function stats() {
+  const live = ID.map((id) => state[id]).filter(Boolean);
+  const reviewed = live.filter((s) => s.reviewed).length;
+  const removing = live.reduce((n, s) => n + s.remove.length, 0);
+  document.getElementById('stats').textContent = `${reviewed} / ${DATA.groups.length} groups reviewed · ${removing} pictures marked for removal` +
+    (orphans.size ? ` (+${orphans.size} from earlier choices on groups since settled automatically)` : '');
+}
+
+function update(i) { save(); render(i); stats(); }
+
+function keepOnly(i, file) {
+  state[ID[i]] = { reviewed: true, remove: DATA.groups[i].files.map((f) => f.file).filter((f) => f !== file) };
+  update(i);
+}
+function toggle(i, file) {
+  // The first pick in an untouched group keeps that picture and removes the rest;
+  // after that, each pick switches one picture between keep and remove.
+  if (!(state[ID[i]] && state[ID[i]].reviewed)) return keepOnly(i, file);
+  const s = groupState(i);
+  const set = new Set(s.remove);
+  set.has(file) ? set.delete(file) : set.add(file);
+  s.remove = [...set];
+  s.reviewed = true;
+  update(i);
+}
+function keepSuggested(i) {
+  const g = DATA.groups[i];
+  state[ID[i]] = { reviewed: true, remove: g.files.map((f) => f.file).filter((f) => f !== g.suggestedKeep) };
+  update(i); go(1);
+}
+function keepAll(i) { state[ID[i]] = { reviewed: true, remove: [] }; update(i); go(1); }
+function removeAll(i) { state[ID[i]] = { reviewed: true, remove: DATA.groups[i].files.map((f) => f.file) }; update(i); go(1); }
+
+function highlight(scroll = true) {
+  document.querySelectorAll('.group.current').forEach((el) => el.classList.remove('current'));
+  const el = document.getElementById('g' + current);
+  el.classList.add('current');
+  el.style.display = '';
+  if (scroll) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function go(delta) {
+  let i = current;
+  do { i += delta; } while (i >= 0 && i < DATA.groups.length && hideDone.checked && state[ID[i]] && state[ID[i]].reviewed);
+  if (i < 0 || i >= DATA.groups.length) return;
+  const prev = current; current = i;
+  render(prev); highlight();
+}
+
+// Lightbox
+const lb = document.getElementById('lightbox');
+let lbGroup = 0, lbIndex = 0;
+function openLightbox(i, n) {
+  const files = DATA.groups[i].files;
+  if (n < 0 || n >= files.length) return;
+  lbGroup = i; lbIndex = n;
+  const f = files[n];
+  lb.querySelector('img').src = f.full;
+  const removing = (state[ID[i]] && state[ID[i]].remove.includes(f.file)) ? ' · marked REMOVE' : '';
+  lb.querySelector('.cap').textContent = `${n + 1}/${files.length} · ${f.file} · ${f.width}×${f.height}${removing}`;
+  lb.classList.add('open');
+}
+lb.addEventListener('click', () => lb.classList.remove('open'));
+
+let zoomMode = false;
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (lb.classList.contains('open')) {
+    if (e.key === 'Escape') lb.classList.remove('open');
+    else if (e.key === 'ArrowRight') openLightbox(lbGroup, lbIndex + 1);
+    else if (e.key === 'ArrowLeft') openLightbox(lbGroup, lbIndex - 1);
+    else if (/^[1-9]$/.test(e.key)) { toggle(lbGroup, DATA.groups[lbGroup].files[lbIndex].file); openLightbox(lbGroup, lbIndex); }
+    return;
+  }
+  const files = DATA.groups[current].files;
+  if (e.key === 'j') go(1);
+  else if (e.key === 'k') go(-1);
+  else if (e.key === 'a') keepSuggested(current);
+  else if (e.key === ' ') { e.preventDefault(); keepAll(current); }
+  else if (e.key === 'x') removeAll(current);
+  else if (e.key === 'z') { zoomMode = true; return; }
+  else if (/^[1-9]$/.test(e.key) && +e.key <= files.length) {
+    zoomMode ? openLightbox(current, +e.key - 1) : toggle(current, files[+e.key - 1].file);
+  }
+  zoomMode = false;
+});
+
+const hideDone = document.getElementById('hideDone');
+hideDone.addEventListener('change', () => DATA.groups.forEach((_, i) => render(i)));
+
+document.getElementById('export').addEventListener('click', () => {
+  const live = ID.map((id) => state[id]).filter(Boolean);
+  const remove = [...new Set([...live.flatMap((s) => s.remove), ...orphans])].sort();
+  const reviewed = live.filter((s) => s.reviewed).length;
+  const blob = new Blob([JSON.stringify({
+    directory: DATA.directory, exportedAt: new Date().toISOString(),
+    groupsReviewed: reviewed, groupsTotal: DATA.groups.length, remove,
+  }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'duplicate-decisions.json';
+  a.click();
+});
+document.getElementById('reset').addEventListener('click', () => {
+  if (!confirm('Clear all decisions?')) return;
+  state = {}; orphans = new Set(); save(); localStorage.setItem(ORPHAN_KEY, "[]"); DATA.groups.forEach((_, i) => render(i)); stats();
+});
+
+DATA.groups.forEach((_, i) => render(i));
+stats();
+const firstOpen = DATA.groups.findIndex((_, i) => !(state[ID[i]] && state[ID[i]].reviewed));
+current = firstOpen === -1 ? 0 : firstOpen;
+highlight();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+photos-out/
+.env
+pictures-source/
+pictures-to-organize/
+pictures-trash/
+local/
