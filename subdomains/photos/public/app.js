@@ -631,7 +631,67 @@ function sizeLightboxImage() {
     : Math.min(stage.width / p.w, stage.height / p.h, 1);
   els.lbImg.style.width = `${Math.round(p.w * scale)}px`;
   els.lbImg.style.height = `${Math.round(p.h * scale)}px`;
-  els.lbImg.style.transform = turn ? `rotate(${turn}deg)` : '';
+  zoom.turn = turn;
+  resetZoom();
+}
+
+// ---------- Zooming the full-screen photo ----------
+//
+// Pinch (or Ctrl/trackpad-pinch on a computer) zooms around your fingers; drag pans while
+// zoomed in; double-tap zooms in on that spot, or back out. Swiping to the next photo only
+// happens at normal size, so it can't be set off while you look around a zoomed photo.
+
+const MAX_ZOOM = 5;
+const DOUBLE_TAP_ZOOM = 2.5;
+const zoom = { scale: 1, x: 0, y: 0, turn: 0 };
+
+function applyZoom({ animate = false } = {}) {
+  els.lbImg.classList.toggle('zoom-animate', animate);
+  els.lbImg.style.transform =
+    `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` + (zoom.turn ? ` rotate(${zoom.turn}deg)` : '');
+  els.lbStage.classList.toggle('zoomed', zoom.scale > 1);
+}
+
+function resetZoom(options) {
+  zoom.scale = 1;
+  zoom.x = 0;
+  zoom.y = 0;
+  applyZoom(options);
+}
+
+// The photo's centre at normal size, which is the middle of the stage.
+function stageCentre() {
+  const r = els.lbStage.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height };
+}
+
+// Keeps the zoomed photo covering the stage: no panning past its edges.
+function clampPan() {
+  const { width, height } = stageCentre();
+  const sideways = zoom.turn % 180 !== 0;
+  const w = (sideways ? els.lbImg.offsetHeight : els.lbImg.offsetWidth) * zoom.scale;
+  const h = (sideways ? els.lbImg.offsetWidth : els.lbImg.offsetHeight) * zoom.scale;
+  const maxX = Math.max(0, (w - width) / 2);
+  const maxY = Math.max(0, (h - height) / 2);
+  zoom.x = Math.min(maxX, Math.max(-maxX, zoom.x));
+  zoom.y = Math.min(maxY, Math.max(-maxY, zoom.y));
+}
+
+// Zooms to scale, keeping the point of the photo under (px, py) on screen where it is.
+function zoomAround(scale, px, py, options) {
+  const c = stageCentre();
+  const next = Math.min(MAX_ZOOM, Math.max(1, scale));
+  const ux = (px - c.x - zoom.x) / zoom.scale;
+  const uy = (py - c.y - zoom.y) / zoom.scale;
+  zoom.scale = next;
+  zoom.x = px - c.x - next * ux;
+  zoom.y = py - c.y - next * uy;
+  if (next === 1) {
+    zoom.x = 0;
+    zoom.y = 0;
+  }
+  clampPan();
+  applyZoom(options);
 }
 
 function closeLightbox({ fromHistory = false } = {}) {
@@ -690,24 +750,123 @@ function bindLightbox() {
     else closeLightbox({ fromHistory: true });
   });
 
-  // Keep the timeline behind the photo from scrolling.
-  els.lightbox.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  // The wheel never scrolls the timeline behind the photo. Ctrl+wheel (which is also what a
+  // trackpad pinch sends) zooms; a plain wheel or two-finger scroll pans a zoomed photo.
+  els.lightbox.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (state.current < 0 || !els.lbStage.contains(e.target)) return;
+    if (e.ctrlKey) {
+      zoomAround(zoom.scale * Math.exp(-e.deltaY * 0.006), e.clientX, e.clientY);
+    } else if (zoom.scale > 1) {
+      zoom.x -= e.deltaX;
+      zoom.y -= e.deltaY;
+      clampPan();
+      applyZoom();
+    }
+  }, { passive: false });
 
-  // Swipe left or right on touch screens.
-  let swipe = null;
+  bindStageGestures();
+}
+
+function bindStageGestures() {
+  const pointers = new Map(); // pointerId -> { x, y }
+  let gesture = null; // what the fingers on the stage are doing
+  let lastTap = null; // { time, x, y }, to spot a double-tap
+
+  const midpoint = () => {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+
+  // (Re)starts the gesture from the fingers now down, so adding or lifting one mid-gesture
+  // carries on smoothly instead of jumping.
+  const begin = (e) => {
+    if (pointers.size >= 2) {
+      const m = midpoint();
+      gesture = { kind: 'pinch', startDist: m.dist || 1, startScale: zoom.scale, lastX: m.x, lastY: m.y, moved: true };
+    } else if (pointers.size === 1) {
+      const [p] = pointers.values();
+      // After a pinch, the finger left behind only pans: it never swipes to another photo.
+      const afterPinch = gesture?.kind === 'pinch' || gesture?.afterPinch;
+      gesture = {
+        kind: zoom.scale > 1 || afterPinch ? 'pan' : 'swipe',
+        afterPinch,
+        startX: p.x,
+        startY: p.y,
+        lastX: p.x,
+        lastY: p.y,
+        startTime: e.timeStamp,
+        moved: gesture?.moved ?? false, // a pinch that drops to one finger is still not a tap
+      };
+    } else {
+      gesture = null;
+    }
+  };
+
   els.lbStage.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'mouse') swipe = { x: e.clientX, y: e.clientY };
+    if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'mouse') e.preventDefault(); // no image dragging or text selection
+    els.lbStage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    begin(e);
   });
-  els.lbStage.addEventListener('pointerup', (e) => {
-    if (!swipe) return;
-    const dx = e.clientX - swipe.x;
-    const dy = e.clientY - swipe.y;
-    swipe = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) openPhoto(state.current + (dx < 0 ? 1 : -1));
+
+  els.lbStage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !gesture) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (gesture.kind === 'pinch' && pointers.size >= 2) {
+      const m = midpoint();
+      // Pan with the fingers' midpoint, then zoom around it.
+      zoom.x += m.x - gesture.lastX;
+      zoom.y += m.y - gesture.lastY;
+      gesture.lastX = m.x;
+      gesture.lastY = m.y;
+      zoomAround(gesture.startScale * (m.dist / gesture.startDist), m.x, m.y);
+    } else if (gesture.kind === 'pan') {
+      zoom.x += e.clientX - gesture.lastX;
+      zoom.y += e.clientY - gesture.lastY;
+      gesture.lastX = e.clientX;
+      gesture.lastY = e.clientY;
+      clampPan();
+      applyZoom();
+    }
+    if (Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > 10) gesture.moved = true;
   });
-  els.lbStage.addEventListener('pointercancel', () => {
-    swipe = null;
-  });
+
+  const end = (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    const g = gesture;
+    if (pointers.size > 0) {
+      begin(e); // still fingers down: carry on
+      return;
+    }
+    gesture = null;
+    if (!g || e.type === 'pointercancel') return;
+
+    if (g.kind === 'swipe' && zoom.scale === 1) {
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      if (e.pointerType !== 'mouse' && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        openPhoto(state.current + (dx < 0 ? 1 : -1));
+        return;
+      }
+    }
+
+    // A quick tap that didn't move: two in a row zoom in on that spot, or back out.
+    if (!g.moved && g.kind !== 'pinch' && e.timeStamp - g.startTime < 300) {
+      if (lastTap && e.timeStamp - lastTap.time < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) {
+        lastTap = null;
+        if (zoom.scale > 1) resetZoom({ animate: true });
+        else zoomAround(DOUBLE_TAP_ZOOM, e.clientX, e.clientY, { animate: true });
+      } else {
+        lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+      }
+    }
+  };
+  els.lbStage.addEventListener('pointerup', end);
+  els.lbStage.addEventListener('pointercancel', end);
 }
 
 function formatBytes(n) {

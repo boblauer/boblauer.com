@@ -229,6 +229,7 @@ main {
   flex-direction: column;
   background: #000;
   color: #fff;
+  touch-action: none; /* no page zoom while a photo is open: the photo zooms instead */
 }
 .lightbox[hidden] {
   display: none;
@@ -295,13 +296,26 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  touch-action: pan-y pinch-zoom;
+  overflow: hidden;
+  /* The page handles pinch, pan and swipe itself, so the browser mustn't zoom the page. */
+  touch-action: none;
+}
+.lb-stage.zoomed {
+  cursor: grab;
+}
+.lb-stage.zoomed:active {
+  cursor: grabbing;
 }
 
 .lb-img {
   display: block;
   user-select: none;
   -webkit-user-drag: none;
+  will-change: transform;
+}
+
+.lb-img.zoom-animate {
+  transition: transform 0.25s ease;
 }
 
 .lb-nav {
